@@ -1,0 +1,6 @@
+{
+  "name": "TRUSTX AI",
+  "description": "Voice & Video Deepfake Fraud Detection System for Families and Financial Institutions",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,12 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+trustx.db*
+.tmp_trustx_media/
+__pycache__/
+*.pyc
