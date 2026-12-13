@@ -1,16 +1,33 @@
 import { execFile } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { promisify } from 'util';
 import type { SignalTelemetry } from '../../src/types/trustx.ts';
 
 const execFileAsync = promisify(execFile);
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-export const UPLOAD_ROOT = path.resolve(process.cwd(), '.tmp_trustx_media');
-if (!fs.existsSync(UPLOAD_ROOT)) {
-  fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
+function resolveUploadRoot(): string {
+  const preferred = path.resolve(PROJECT_ROOT, '.tmp_trustx_media');
+  try {
+    if (!fs.existsSync(preferred)) {
+      fs.mkdirSync(preferred, { recursive: true });
+    }
+    fs.accessSync(preferred, fs.constants.W_OK);
+    return preferred;
+  } catch {
+    const fallback = path.join(os.tmpdir(), 'trustx_media');
+    if (!fs.existsSync(fallback)) {
+      fs.mkdirSync(fallback, { recursive: true });
+    }
+    return fallback;
+  }
 }
+
+export const UPLOAD_ROOT = resolveUploadRoot();
 
 export function assertInsideTempDir(targetPath: string): string {
   const resolved = path.resolve(targetPath);
@@ -156,7 +173,7 @@ export async function processUploadedMedia(
     ]);
 
     const { stdout: pyOut } = await execFileAsync('python3', [
-      path.resolve(process.cwd(), 'backend/signal_inspector.py'),
+      path.resolve(PROJECT_ROOT, 'backend/signal_inspector.py'),
       wavPath,
     ]);
     pythonMetrics = JSON.parse(pyOut) as Record<string, unknown>;

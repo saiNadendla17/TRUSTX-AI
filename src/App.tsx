@@ -17,6 +17,7 @@ import type { AuthUser, UserRole } from './types/trustx';
 export default function App() {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [portalView, setPortalView] = useState<'bank' | 'family'>('bank');
 
   // Auth form state
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -33,9 +34,10 @@ export default function App() {
     setAuthError(null);
     setSubmitting(true);
     try {
-      const res = await apiLogin(email, password);
+      const res = await apiLogin(email.trim(), password);
       setToken(res.token);
       setUser(res.user);
+      setPortalView(res.user.role === 'family_user' ? 'family' : 'bank');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
@@ -49,8 +51,8 @@ export default function App() {
     setSubmitting(true);
     try {
       const res = await apiRegister({
-        name,
-        email,
+        name: name.trim(),
+        email: email.trim(),
         password,
         role: registerRole,
         organization:
@@ -59,6 +61,7 @@ export default function App() {
       });
       setToken(res.token);
       setUser(res.user);
+      setPortalView(res.user.role === 'family_user' ? 'family' : 'bank');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Registration failed.');
     } finally {
@@ -88,7 +91,24 @@ export default function App() {
     if (user.role === 'family_user') {
       return <FamilyApp user={user} token={token} onLogout={handleLogout} />;
     }
-    return <BankDashboard user={user} token={token} onLogout={handleLogout} />;
+    if (user.role === 'bank_admin' && portalView === 'family') {
+      return (
+        <FamilyApp
+          user={user}
+          token={token}
+          onLogout={handleLogout}
+          onSwitchPortal={() => setPortalView('bank')}
+        />
+      );
+    }
+    return (
+      <BankDashboard
+        user={user}
+        token={token}
+        onLogout={handleLogout}
+        onSwitchPortal={user.role === 'bank_admin' ? () => setPortalView('family') : undefined}
+      />
+    );
   }
 
   return (

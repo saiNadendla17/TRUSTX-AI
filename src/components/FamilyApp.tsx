@@ -3,12 +3,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bell,
+  Building2,
   CheckCircle2,
   History,
   Home,
   LogOut,
   PhoneCall,
-  Plus,
   Radio,
   ShieldAlert,
   ShieldCheck,
@@ -35,6 +35,7 @@ import type {
   FamilyMember,
   SecurityAlert,
 } from '../types/trustx';
+import { FamilyCirclePanel } from './FamilyCirclePanel';
 import { ForensicReportView } from './ForensicReportView';
 import { LiveStreamAnalyzer } from './LiveStreamAnalyzer';
 import { MediaUploadAnalyzer } from './MediaUploadAnalyzer';
@@ -43,11 +44,12 @@ interface FamilyAppProps {
   user: AuthUser;
   token: string;
   onLogout: () => void;
+  onSwitchPortal?: () => void;
 }
 
 type FamilyTab = 'home' | 'analyze' | 'live' | 'circle' | 'history';
 
-export const FamilyApp: React.FC<FamilyAppProps> = ({ user, token, onLogout }) => {
+export const FamilyApp: React.FC<FamilyAppProps> = ({ user, token, onLogout, onSwitchPortal }) => {
   const [activeTab, setActiveTab] = useState<FamilyTab>('home');
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [cases, setCases] = useState<DetectionCase[]>([]);
@@ -56,14 +58,6 @@ export const FamilyApp: React.FC<FamilyAppProps> = ({ user, token, onLogout }) =
   const [selectedCase, setSelectedCase] = useState<DetectionCase | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  // Add Family Member form state
-  const [memberName, setMemberName] = useState('');
-  const [memberRel, setMemberRel] = useState('');
-  const [memberPhone, setMemberPhone] = useState('');
-  const [memberCodeword, setMemberCodeword] = useState('');
-  const [memberNote, setMemberNote] = useState('');
-  const [savingMember, setSavingMember] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -96,28 +90,20 @@ export const FamilyApp: React.FC<FamilyAppProps> = ({ user, token, onLogout }) =
     loadData();
   };
 
-  const handleAddMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingMember(true);
+  const handleAddMember = async (payload: {
+    name: string;
+    relationship: string;
+    trustedPhone: string;
+    verificationCodeword: string;
+    voiceProfileNote: string;
+  }) => {
     setErrorMsg(null);
     try {
-      await apiAddFamilyMember(token, {
-        name: memberName,
-        relationship: memberRel,
-        trustedPhone: memberPhone,
-        verificationCodeword: memberCodeword,
-        voiceProfileNote: memberNote,
-      });
-      setMemberName('');
-      setMemberRel('');
-      setMemberPhone('');
-      setMemberCodeword('');
-      setMemberNote('');
+      await apiAddFamilyMember(token, payload);
       await loadData();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to add family member.');
-    } finally {
-      setSavingMember(false);
+      throw err;
     }
   };
 
@@ -208,11 +194,21 @@ export const FamilyApp: React.FC<FamilyAppProps> = ({ user, token, onLogout }) =
           })}
         </nav>
 
-        <div className="border-t border-slate-800 pt-4 space-y-3">
+        <div className="border-t border-slate-800 pt-4 space-y-2.5">
           <div className="text-xs">
             <div className="font-medium text-white truncate">{user.name}</div>
             <div className="text-slate-400 truncate">{user.organization}</div>
           </div>
+          {onSwitchPortal && (
+            <button
+              type="button"
+              onClick={onSwitchPortal}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs font-medium text-blue-300 hover:bg-blue-500/20 transition-colors min-h-[40px]"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Switch to Bank SOC
+            </button>
+          )}
           <button
             type="button"
             onClick={onLogout}
@@ -228,14 +224,27 @@ export const FamilyApp: React.FC<FamilyAppProps> = ({ user, token, onLogout }) =
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-800 bg-[#0A1120]/95 px-4 backdrop-blur-md lg:hidden no-print">
         <div className="font-display text-base font-bold tracking-tight text-white">TRUSTX AI</div>
         <div className="text-xs font-medium text-cyan-400 truncate max-w-[140px]">Family Circle</div>
-        <button
-          type="button"
-          onClick={onLogout}
-          aria-label="Sign out"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"
-        >
-          <LogOut className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {onSwitchPortal && (
+            <button
+              type="button"
+              onClick={onSwitchPortal}
+              aria-label="Switch to Bank SOC"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 text-xs font-medium text-blue-300 hover:bg-blue-500/20"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              <span>Bank</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onLogout}
+            aria-label="Sign out"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
       </header>
 
       {/* Main Content */}
@@ -467,130 +476,11 @@ export const FamilyApp: React.FC<FamilyAppProps> = ({ user, token, onLogout }) =
 
         {/* TAB: FAMILY CIRCLE */}
         {activeTab === 'circle' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="rounded-xl border border-slate-800 bg-[#0D1628] p-5 lg:col-span-7 space-y-4">
-              <h2 className="text-base font-semibold text-white">Protected Family Members</h2>
-              {members.length === 0 ? (
-                <p className="text-sm text-slate-400">No family members registered yet.</p>
-              ) : (
-                <div className="space-y-3">
-                  {members.map((m) => (
-                    <div
-                      key={m.id}
-                      className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex items-start gap-3">
-                        {m.avatarUrl ? (
-                          <img
-                            src={m.avatarUrl}
-                            alt={m.name}
-                            referrerPolicy="no-referrer"
-                            className="h-12 w-12 rounded-xl object-cover border border-slate-700 shrink-0"
-                          />
-                        ) : (
-                          <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 font-display text-sm font-semibold text-cyan-300 shrink-0">
-                            {m.name.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                        <div>
-                          <div className="text-sm font-semibold text-white">
-                            {m.name} <span className="text-xs font-normal text-slate-400">· {m.relationship}</span>
-                          </div>
-                          <div className="mt-1 text-xs font-mono text-cyan-300">
-                            Trusted Phone: {m.trustedPhone} · Codeword: {m.verificationCodeword}
-                          </div>
-                          {m.voiceProfileNote && (
-                            <p className="mt-1.5 text-xs text-slate-400">{m.voiceProfileNote}</p>
-                          )}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteMember(m.id)}
-                        className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-rose-300 hover:bg-rose-950/40 min-h-[40px]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <form
-              onSubmit={handleAddMember}
-              className="rounded-xl border border-slate-800 bg-[#0D1628] p-5 lg:col-span-5 space-y-4"
-            >
-              <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <Plus className="h-4 w-4 text-cyan-400" />
-                Add Family Member
-              </h3>
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={memberName}
-                  onChange={(e) => setMemberName(e.target.value)}
-                  placeholder="e.g., David Chen"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">Relationship</label>
-                  <input
-                    type="text"
-                    required
-                    value={memberRel}
-                    onChange={(e) => setMemberRel(e.target.value)}
-                    placeholder="Brother"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">Codeword</label>
-                  <input
-                    type="text"
-                    required
-                    value={memberCodeword}
-                    onChange={(e) => setMemberCodeword(e.target.value)}
-                    placeholder="Maple-Ridge-72"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Verified Callback Phone</label>
-                <input
-                  type="text"
-                  required
-                  value={memberPhone}
-                  onChange={(e) => setMemberPhone(e.target.value)}
-                  placeholder="+1 (555) 489-1120"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Voice / Verification Note</label>
-                <textarea
-                  rows={2}
-                  value={memberNote}
-                  onChange={(e) => setMemberNote(e.target.value)}
-                  placeholder="Optional baseline speech cues or callback rule"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={savingMember}
-                className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-500 transition-colors min-h-[44px]"
-              >
-                {savingMember ? 'Saving...' : 'Save to Family Circle'}
-              </button>
-            </form>
-          </div>
+          <FamilyCirclePanel
+            members={members}
+            onAddMember={handleAddMember}
+            onDeleteMember={handleDeleteMember}
+          />
         )}
 
         {/* TAB: HISTORY & REPORTS */}

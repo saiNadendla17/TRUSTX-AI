@@ -26,6 +26,12 @@ export interface LiveSegmentResponse {
   savedCase: DetectionCase | null;
 }
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+function apiUrl(endpoint: string): string {
+  return `${API_BASE}${endpoint}`;
+}
+
 async function parseApiResponse<T>(res: Response): Promise<T> {
   const text = await res.text();
   let data: unknown = {};
@@ -35,6 +41,11 @@ async function parseApiResponse<T>(res: Response): Promise<T> {
     } catch {
       const stripped = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
       const preview = stripped.slice(0, 140);
+      if (res.status === 404 || res.status === 405) {
+        throw new Error(
+          `Backend API unreachable (${res.status}). Host TRUSTX AI on a full-stack Node.js server running "npm start" (node server.ts), not static-only file hosting.`
+        );
+      }
       throw new Error(
         res.ok
           ? `Unexpected non-JSON server response (${res.status}): ${preview || 'Empty body'}`
@@ -57,7 +68,7 @@ function authHeaders(token: string | null): HeadersInit {
 }
 
 export async function apiLogin(email: string, password: string): Promise<{ token: string; user: AuthUser }> {
-  const res = await fetch('/api/auth/login', {
+  const res = await fetch(apiUrl('/api/auth/login'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
@@ -73,7 +84,7 @@ export async function apiRegister(payload: {
   organization: string;
   phoneVerifiedNumber?: string;
 }): Promise<{ token: string; user: AuthUser }> {
-  const res = await fetch('/api/auth/register', {
+  const res = await fetch(apiUrl('/api/auth/register'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -82,7 +93,7 @@ export async function apiRegister(payload: {
 }
 
 export async function apiGetSummary(token: string, moduleType: ModuleType): Promise<DashboardSummary> {
-  const res = await fetch(`/api/dashboard/summary?module=${encodeURIComponent(moduleType)}`, {
+  const res = await fetch(apiUrl(`/api/dashboard/summary?module=${encodeURIComponent(moduleType)}`), {
     headers: authHeaders(token),
   });
   const data = await parseApiResponse<{ summary: DashboardSummary }>(res);
@@ -99,7 +110,7 @@ export async function apiGetCases(
   if (filters?.risk && filters.risk !== 'All') params.set('risk', filters.risk);
   if (filters?.q) params.set('q', filters.q);
 
-  const res = await fetch(`/api/cases?${params.toString()}`, {
+  const res = await fetch(apiUrl(`/api/cases?${params.toString()}`), {
     headers: authHeaders(token),
   });
   const data = await parseApiResponse<{ cases: DetectionCase[] }>(res);
@@ -111,7 +122,7 @@ export async function apiUpdateCase(
   caseId: number,
   updates: { caseStatus?: CaseStatus; analystNotes?: string }
 ): Promise<DetectionCase> {
-  const res = await fetch(`/api/cases/${caseId}`, {
+  const res = await fetch(apiUrl(`/api/cases/${caseId}`), {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
@@ -124,7 +135,7 @@ export async function apiUpdateCase(
 }
 
 export async function apiDeleteCase(token: string, caseId: number): Promise<void> {
-  const res = await fetch(`/api/cases/${caseId}`, {
+  const res = await fetch(apiUrl(`/api/cases/${caseId}`), {
     method: 'DELETE',
     headers: authHeaders(token),
   });
@@ -132,7 +143,7 @@ export async function apiDeleteCase(token: string, caseId: number): Promise<void
 }
 
 export async function apiPurgeAnalyzedHistory(token: string): Promise<void> {
-  const res = await fetch('/api/account/analyzed-history', {
+  const res = await fetch(apiUrl('/api/account/analyzed-history'), {
     method: 'DELETE',
     headers: authHeaders(token),
   });
@@ -140,7 +151,7 @@ export async function apiPurgeAnalyzedHistory(token: string): Promise<void> {
 }
 
 export async function apiGetAlerts(token: string, moduleType: ModuleType): Promise<SecurityAlert[]> {
-  const res = await fetch(`/api/alerts?module=${encodeURIComponent(moduleType)}`, {
+  const res = await fetch(apiUrl(`/api/alerts?module=${encodeURIComponent(moduleType)}`), {
     headers: authHeaders(token),
   });
   const data = await parseApiResponse<{ alerts: SecurityAlert[] }>(res);
@@ -148,7 +159,7 @@ export async function apiGetAlerts(token: string, moduleType: ModuleType): Promi
 }
 
 export async function apiAckAlert(token: string, alertId: number): Promise<void> {
-  const res = await fetch(`/api/alerts/${alertId}/ack`, {
+  const res = await fetch(apiUrl(`/api/alerts/${alertId}/ack`), {
     method: 'PATCH',
     headers: authHeaders(token),
   });
@@ -156,7 +167,7 @@ export async function apiAckAlert(token: string, alertId: number): Promise<void>
 }
 
 export async function apiGetFamilyMembers(token: string): Promise<FamilyMember[]> {
-  const res = await fetch('/api/family/members', {
+  const res = await fetch(apiUrl('/api/family/members'), {
     headers: authHeaders(token),
   });
   const data = await parseApiResponse<{ members: FamilyMember[] }>(res);
@@ -173,7 +184,7 @@ export async function apiAddFamilyMember(
     voiceProfileNote: string;
   }
 ): Promise<FamilyMember> {
-  const res = await fetch('/api/family/members', {
+  const res = await fetch(apiUrl('/api/family/members'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -186,7 +197,7 @@ export async function apiAddFamilyMember(
 }
 
 export async function apiDeleteFamilyMember(token: string, memberId: number): Promise<void> {
-  const res = await fetch(`/api/family/members/${memberId}`, {
+  const res = await fetch(apiUrl(`/api/family/members/${memberId}`), {
     method: 'DELETE',
     headers: authHeaders(token),
   });
@@ -197,7 +208,7 @@ export async function apiAnalyzeMediaFile(
   token: string,
   formData: FormData
 ): Promise<DetectionCase> {
-  const res = await fetch('/api/analyze/media', {
+  const res = await fetch(apiUrl('/api/analyze/media'), {
     method: 'POST',
     headers: authHeaders(token),
     body: formData,
@@ -210,7 +221,7 @@ export async function apiAnalyzeLiveSegment(
   token: string,
   formData: FormData
 ): Promise<LiveSegmentResponse> {
-  const res = await fetch('/api/analyze/live-segment', {
+  const res = await fetch(apiUrl('/api/analyze/live-segment'), {
     method: 'POST',
     headers: authHeaders(token),
     body: formData,
@@ -228,7 +239,7 @@ export async function apiAnalyzeSampleFixture(
     trustedPhone?: string;
   }
 ): Promise<DetectionCase> {
-  const res = await fetch('/api/analyze/sample-fixture', {
+  const res = await fetch(apiUrl('/api/analyze/sample-fixture'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -246,7 +257,7 @@ export async function apiDownloadReport(
   caseCode: string,
   format: 'txt' | 'json'
 ): Promise<void> {
-  const res = await fetch(`/api/cases/${caseId}/report?format=${format}`, {
+  const res = await fetch(apiUrl(`/api/cases/${caseId}/report?format=${format}`), {
     headers: authHeaders(token),
   });
   if (!res.ok) {

@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -27,10 +28,13 @@ import {
 } from 'recharts';
 import {
   apiAckAlert,
+  apiAddFamilyMember,
   apiDeleteCase,
+  apiDeleteFamilyMember,
   apiDownloadReport,
   apiGetAlerts,
   apiGetCases,
+  apiGetFamilyMembers,
   apiGetSummary,
   apiUpdateCase,
 } from '../lib/api';
@@ -39,8 +43,10 @@ import type {
   CaseStatus,
   DashboardSummary,
   DetectionCase,
+  FamilyMember,
   SecurityAlert,
 } from '../types/trustx';
+import { FamilyCirclePanel } from './FamilyCirclePanel';
 import { ForensicReportView } from './ForensicReportView';
 import { LiveStreamAnalyzer } from './LiveStreamAnalyzer';
 import { MediaUploadAnalyzer } from './MediaUploadAnalyzer';
@@ -49,16 +55,18 @@ interface BankDashboardProps {
   user: AuthUser;
   token: string;
   onLogout: () => void;
+  onSwitchPortal?: () => void;
 }
 
-type BankNav = 'overview' | 'cases' | 'analyze' | 'live' | 'alerts';
+type BankNav = 'overview' | 'cases' | 'analyze' | 'live' | 'alerts' | 'family_circle';
 
-export const BankDashboard: React.FC<BankDashboardProps> = ({ user, token, onLogout }) => {
+export const BankDashboard: React.FC<BankDashboardProps> = ({ user, token, onLogout, onSwitchPortal }) => {
   const [activeNav, setActiveNav] = useState<BankNav>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [cases, setCases] = useState<DetectionCase[]>([]);
   const [alerts, setAlerts] = useState<SecurityAlert[]>([]);
+  const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>([]);
   const [selectedCase, setSelectedCase] = useState<DetectionCase | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -77,14 +85,16 @@ export const BankDashboard: React.FC<BankDashboardProps> = ({ user, token, onLog
   const loadData = async () => {
     setLoading(true);
     try {
-      const [sum, caseList, alertList] = await Promise.all([
+      const [sum, caseList, alertList, memberList] = await Promise.all([
         apiGetSummary(token, 'bank'),
         apiGetCases(token, 'bank'),
         apiGetAlerts(token, 'bank'),
+        apiGetFamilyMembers(token),
       ]);
       setSummary(sum);
       setCases(caseList);
       setAlerts(alertList);
+      setFamilyMembers(memberList);
       setErrorMsg(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load Bank Security Operations data.');
@@ -175,6 +185,32 @@ export const BankDashboard: React.FC<BankDashboardProps> = ({ user, token, onLog
     loadData();
   };
 
+  const handleAddFamilyMember = async (payload: {
+    name: string;
+    relationship: string;
+    trustedPhone: string;
+    verificationCodeword: string;
+    voiceProfileNote: string;
+  }) => {
+    setErrorMsg(null);
+    try {
+      await apiAddFamilyMember(token, payload);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to add family member.');
+      throw err;
+    }
+  };
+
+  const handleDeleteFamilyMember = async (memberId: number) => {
+    try {
+      await apiDeleteFamilyMember(token, memberId);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to remove family member.');
+    }
+  };
+
   const navItems: Array<{
     id: BankNav;
     label: string;
@@ -190,6 +226,12 @@ export const BankDashboard: React.FC<BankDashboardProps> = ({ user, token, onLog
       label: 'Fraud Alerts',
       icon: Bell,
       badgeCount: summary?.unacknowledgedAlerts ?? 0,
+    },
+    {
+      id: 'family_circle',
+      label: 'Family Circle',
+      icon: Users,
+      badgeCount: familyMembers.length,
     },
   ];
 
@@ -235,11 +277,21 @@ export const BankDashboard: React.FC<BankDashboardProps> = ({ user, token, onLog
         </nav>
       </div>
 
-      <div className="border-t border-slate-800 pt-4 space-y-3">
+      <div className="border-t border-slate-800 pt-4 space-y-2.5">
         <div className="px-2 text-xs">
           <div className="font-medium text-white truncate">{user.name}</div>
           <div className="text-slate-400 truncate">{user.organization}</div>
         </div>
+        {onSwitchPortal && (
+          <button
+            type="button"
+            onClick={onSwitchPortal}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 transition-colors min-h-[40px]"
+          >
+            <Users className="h-3.5 w-3.5" />
+            Switch to Family Portal
+          </button>
+        )}
         <button
           type="button"
           onClick={onLogout}
@@ -299,6 +351,7 @@ export const BankDashboard: React.FC<BankDashboardProps> = ({ user, token, onLog
                 {activeNav === 'analyze' && 'Media Forensics Upload'}
                 {activeNav === 'live' && 'Authorized Live VoIP Stream'}
                 {activeNav === 'alerts' && 'Alert Triage'}
+                {activeNav === 'family_circle' && 'Family Circle Directory'}
               </span>
             </div>
           </div>
@@ -718,6 +771,7 @@ export const BankDashboard: React.FC<BankDashboardProps> = ({ user, token, onLog
             <MediaUploadAnalyzer
               token={token}
               moduleType="bank"
+              familyMembers={familyMembers}
               onAnalysisComplete={handleCaseCreated}
             />
           )}
@@ -803,6 +857,14 @@ export const BankDashboard: React.FC<BankDashboardProps> = ({ user, token, onLog
                 </div>
               )}
             </div>
+          )}
+          {/* FAMILY CIRCLE */}
+          {activeNav === 'family_circle' && (
+            <FamilyCirclePanel
+              members={familyMembers}
+              onAddMember={handleAddFamilyMember}
+              onDeleteMember={handleDeleteFamilyMember}
+            />
           )}
         </main>
       </div>

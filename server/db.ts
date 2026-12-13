@@ -1,6 +1,9 @@
 import Database from 'better-sqlite3';
 import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import type {
   AuthUser,
   AvConsistencyResult,
@@ -16,7 +19,22 @@ import type {
   UserRole,
 } from '../src/types/trustx.ts';
 
-const DB_PATH = path.resolve(process.cwd(), 'trustx.db');
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function resolveDbPath(): string {
+  if (process.env.TRUSTX_DB_PATH && process.env.TRUSTX_DB_PATH.trim()) {
+    return path.resolve(process.env.TRUSTX_DB_PATH.trim());
+  }
+  const projectDbPath = path.resolve(PROJECT_ROOT, 'trustx.db');
+  try {
+    fs.accessSync(PROJECT_ROOT, fs.constants.W_OK);
+    return projectDbPath;
+  } catch {
+    return path.join(os.tmpdir(), 'trustx.db');
+  }
+}
+
+const DB_PATH = resolveDbPath();
 export const db = new Database(DB_PATH);
 
 db.pragma('journal_mode = WAL');
@@ -40,6 +58,11 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 export function initDatabase() {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS system_config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       email TEXT UNIQUE NOT NULL,
@@ -114,6 +137,98 @@ export function initDatabase() {
   `);
 
   seedInitialData();
+  ensurePrimaryOperatorAccount();
+}
+
+export function getOrCreateSigningSecret(): string {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS system_config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+  const existing = db
+    .prepare('SELECT value FROM system_config WHERE key = ?')
+    .get('session_secret') as { value: string } | undefined;
+  if (existing && existing.value.length >= 32) {
+    return existing.value;
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  db.prepare('INSERT OR REPLACE INTO system_config (key, value) VALUES (?, ?)').run('session_secret', generated);
+  return generated;
+}
+
+function ensurePrimaryOperatorAccount() {
+  const targetEmail = 'nadendlasai@gmail.com';
+  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(targetEmail) as
+    | { id: number }
+    | undefined;
+
+  let userId: number;
+  if (!existing) {
+    const info = db
+      .prepare(
+        `INSERT INTO users (email, name, password_hash, role, organization, phone_verified_number)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        targetEmail,
+        'Nadendla Sai',
+        hashPassword('nadendla'),
+        'bank_admin',
+        'TRUSTX AI Administration',
+        '+1 (555) 318-7741'
+      );
+    userId = Number(info.lastInsertRowid);
+  } else {
+    userId = existing.id;
+  }
+
+  const seededFlag = db
+    .prepare('SELECT value FROM system_config WHERE key = ?')
+    .get('primary_family_circle_seeded_v2') as { value: string } | undefined;
+
+  if (!seededFlag) {
+    const existingNames = new Set(
+      (
+        db.prepare('SELECT name FROM family_members WHERE user_id = ?').all(userId) as Array<{ name: string }>
+      ).map((r) => r.name)
+    );
+
+    const insertMember = db.prepare(
+      `INSERT INTO family_members (user_id, name, relationship, trusted_phone, verification_codeword, avatar_url, voice_profile_note)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    if (!existingNames.has('Robert Chen')) {
+      insertMember.run(
+        userId,
+        'Robert Chen',
+        'Father',
+        '+1 (555) 318-7741',
+        'Cedar-Harbor-49',
+        '/src/assets/images/family_father_portrait_1797139302094.jpg',
+        'Calm mid-baritone cadence; always confirms urgent financial requests via private codeword.'
+      );
+    }
+
+    if (!existingNames.has('Grace Chen')) {
+      insertMember.run(
+        userId,
+        'Grace Chen',
+        'Mother',
+        '+1 (555) 318-7742',
+        'Bluebell-Tea-18',
+        null,
+        'Verifies all medical or travel emergencies through pre-agreed callback.'
+      );
+    }
+
+    db.prepare('INSERT OR REPLACE INTO system_config (key, value) VALUES (?, ?)').run(
+      'primary_family_circle_seeded_v2',
+      '1'
+    );
+  }
 }
 
 function seedInitialData() {
@@ -628,9 +743,18 @@ export function mapAlertRow(row: Record<string, unknown>): SecurityAlert {
   };
 }
 
-export function getSummaryForModule(moduleType: ModuleType, userId?: number): DashboardSummary {
-  const whereClause = moduleType === 'family' && userId ? 'WHERE module_type = ? AND user_id = ?' : 'WHERE module_type = ?';
-  const params = moduleType === 'family' && userId ? [moduleType, userId] : [moduleType];
+export function getSummaryForModule(
+  moduleType: ModuleType,
+  userId?: number,
+  userRole?: UserRole
+): DashboardSummary {
+  const isFamilyScoped = moduleType === 'family' && userId;
+  const whereClause = isFamilyScoped
+    ? userRole === 'bank_admin'
+      ? 'WHERE module_type = ? AND (user_id = ? OR is_demo_reference = 1)'
+      : 'WHERE module_type = ? AND user_id = ?'
+    : 'WHERE module_type = ?';
+  const params = isFamilyScoped ? [moduleType, userId] : [moduleType];
 
   const row = db
     .prepare(
@@ -647,8 +771,14 @@ export function getSummaryForModule(moduleType: ModuleType, userId?: number): Da
     )
     .get(...params) as Record<string, number | null>;
 
-  const alertWhere = moduleType === 'family' && userId ? 'WHERE module_type = ? AND user_id = ? AND acknowledged = 0' : 'WHERE module_type = ? AND acknowledged = 0';
-  const alertRow = db.prepare(`SELECT COUNT(*) as cnt FROM alerts ${alertWhere}`).get(...params) as { cnt: number };
+  const alertWhere = isFamilyScoped
+    ? userRole === 'bank_admin'
+      ? 'WHERE module_type = ? AND acknowledged = 0'
+      : 'WHERE module_type = ? AND user_id = ? AND acknowledged = 0'
+    : 'WHERE module_type = ? AND acknowledged = 0';
+  const alertParams =
+    isFamilyScoped && userRole !== 'bank_admin' ? [moduleType, userId] : [moduleType];
+  const alertRow = db.prepare(`SELECT COUNT(*) as cnt FROM alerts ${alertWhere}`).get(...alertParams) as { cnt: number };
 
   return {
     totalCases: Number(row?.totalCases ?? 0),

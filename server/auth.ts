@@ -1,15 +1,18 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { db, mapUserRow } from './db.ts';
+import { db, getOrCreateSigningSecret, mapUserRow } from './db.ts';
 import type { AuthUser, UserRole } from '../src/types/trustx.ts';
 
-// Runtime-only signing secret with cryptographically strong in-memory fallback
-const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+let cachedDbSecret: string | null = null;
 
 function getSigningSecret(): string {
-  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : EPHEMERAL_FALLBACK_SECRET;
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
+    return process.env.SESSION_SECRET;
+  }
+  if (!cachedDbSecret) {
+    cachedDbSecret = getOrCreateSigningSecret();
+  }
+  return cachedDbSecret;
 }
 
 export interface TokenPayload {
